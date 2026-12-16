@@ -1,0 +1,66 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-rickrod-fit
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install, check, and build
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+
+      # Repository variables, not secrets. The role is assumed with OIDC,
+      # so there is no access key to store. Until the first CDK deploy,
+      # the variables are empty and this job stops here, green.
+      - name: Check deploy configuration
+        id: config
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          BUCKET: ${{ vars.AWS_S3_BUCKET }}
+          DISTRIBUTION: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          if [ -z "$ROLE" ] || [ -z "$BUCKET" ] || [ -z "$DISTRIBUTION" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::Set repository variables AWS_DEPLOY_ROLE_ARN, AWS_S3_BUCKET, and AWS_CLOUDFRONT_DISTRIBUTION_ID after the first cdk deploy. Nothing was published."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assume the deploy role
+        if: steps.config.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: rickrod-fit-deploy
+
+      - name: Sync the site and invalidate CloudFront
+        if: steps.config.outputs.ready == 'true'
+        env:
+          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
+          AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+          AWS_REGION: us-east-2
+        run: ./scripts/sync-site.sh
