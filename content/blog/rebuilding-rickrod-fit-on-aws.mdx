@@ -1,0 +1,53 @@
+---
+title: Rebuilding rickrod.fit on AWS
+description: A draft outline of moving this domain from one DigitalOcean server to a static site on S3 and CloudFront.
+date: 2026-12-16
+tags:
+  - aws
+  - cdk
+  - nextjs
+draft: true
+---
+
+> Draft outline, not a finished post. It exists so the blog, tags, and RSS pipeline have a real MDX file to grow from. Drafts stay out of the feed and the sitemap.
+
+## Why the domain is moving
+
+- Today `rickrod.fit` points at a DigitalOcean server that also runs the CSE 135 analytics app.
+- A portfolio and a class project should not share one box, one deploy, and one failure domain.
+- I am studying for the AWS Solutions Architect Associate, and I would rather explain a system I shipped than a diagram I only read about.
+
+## What phase 1 is
+
+- Next.js static export. No server in the request path.
+- Private S3 bucket, CloudFront in front, Origin Access Control. No public website hosting.
+- Certificate in us-east-1. The bucket, the zone, and the deploy role are in us-east-2.
+- GitHub Actions assumes a role with OIDC. No long-lived access keys.
+- The analytics app stays on the DigitalOcean server, at `analytics.rickrod.fit`, through the move.
+
+## Cutover, without taking the live site down
+
+TODO: write this after the nameserver change, with the TTL I actually used and the checks I ran.
+
+- [ ] Create the Route 53 zone first. That does not change public DNS.
+- [ ] Validate the certificate by copying the ACM record into the current DNS.
+- [ ] Lower TTL on the current records, then wait out the old TTL.
+- [ ] Confirm `analytics.rickrod.fit` on the server, with HTTPS, before the switch.
+- [ ] Change nameservers.
+- [ ] Only then point the apex at CloudFront.
+
+The long version of that list is in the repository README. Follow that one, not this sketch.
+
+## What I want to be able to explain
+
+- Why the bucket is private, and why Origin Access Control replaced the older Origin Access Identity.
+- Why a missing object comes back as 403, and what that means for the 404 page.
+- Why the certificate cannot live in us-east-2.
+- Why the deploy role cannot touch anything except this bucket and this distribution.
+- What I left out on purpose to stay inside a small monthly budget. No NAT gateway. No load balancer. No WAF yet.
+
+## Still open
+
+- TODO: contact form backend.
+- TODO: Life OS dashboards for GitHub and Strava.
+- TODO: whether a WAF is worth it after a few quiet months of the bill.
